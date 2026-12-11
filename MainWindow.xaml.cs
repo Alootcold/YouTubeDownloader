@@ -106,7 +106,7 @@ public sealed partial class MainWindow : Window
             group.Children.Add(translate);
             icon.RenderTransform = group;
 
-            var anim = new IconAnim(scale, rotate, translate, spin);
+            var anim = new IconAnim(scale, rotate, translate, spin, CreateTimer(icon));
             _iconAnims[icon] = anim;
 
             // 按下即动（视觉反馈最快），松手不重复触发
@@ -115,24 +115,31 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    /// <summary>
+    /// 单个图标的动画状态。Elapsed 与 Timer 都由状态对象自己持有，
+    /// 避免每次点击都新建委托导致 Tick handler 无限累积。
+    /// </summary>
     private sealed class IconAnim
     {
         public ScaleTransform Scale { get; }
         public RotateTransform Rotate { get; }
         public TranslateTransform Translate { get; }
         public bool IsSpin { get; }
+        public long StartTicks { get; set; }
+        public DispatcherQueueTimer Timer { get; }
 
-        public IconAnim(ScaleTransform scale, RotateTransform rotate, TranslateTransform translate, bool isSpin)
+        public IconAnim(ScaleTransform scale, RotateTransform rotate, TranslateTransform translate,
+                        bool isSpin, DispatcherQueueTimer timer)
         {
             Scale = scale;
             Rotate = rotate;
             Translate = translate;
             IsSpin = isSpin;
+            Timer = timer;
         }
     }
 
     private readonly Dictionary<UIElement, IconAnim> _iconAnims = new();
-    private readonly Dictionary<UIElement, DispatcherQueueTimer> _timers = new();
     private readonly Dictionary<UIElement, long> _lastAnimStart = new();
 
     private void Icon_PointerPressed(object sender, PointerRoutedEventArgs e)
@@ -153,7 +160,7 @@ public sealed partial class MainWindow : Window
     private const double BounceDurationMs = 720;
     private const double SpinDurationMs = 820;
 
-    // 峰值：横向撑大、纵向压扁，并伴随倾斜
+    // 峰值：横向撑大、纵向压扁，并伴随倾斜与上跳
     private const double PeakScaleX = 1.45;
     private const double PeakScaleY = 0.62;
     private const double PeakAngle = -12.0;
@@ -170,103 +177,72 @@ public sealed partial class MainWindow : Window
             return;
         _lastAnimStart[icon] = now;
 
-        if (anim.IsSpin)
-            StartSpin(icon, anim);
-        else
-            StartBounce(icon, anim);
+        // 复位并重新计时；同一个图标复用同一个 Timer，不会重复挂 handler
+        anim.StartTicks = Environment.TickCount64;
+        anim.Timer.Stop();
+        anim.Timer.Start();
     }
 
-    private void StartBounce(UIElement icon, IconAnim anim)
+    /// <summary>所有图标共用这一个 Tick 处理函数，handler 只挂一次。</summary>
+    private void OnAnimTick(UIElement icon)
     {
-        var timer = GetTimer(icon);
-        double elapsed = 0;
+        if (!_iconAnims.TryGetValue(icon, out var anim))
+            return;
 
-        timer.Tick -= OnBounceTick;
-        timer.Tick += OnBounceTick;
+        // 用真实时间计算进度，避免 timer 间隔漂移导致动画时长不准
+        double elapsed = Environment.TickCount64 - anim.StartTicks;
 
-        void OnBounceTick(object? s, object e)
+        double duration = anim.IsSpin ? SpinDurationMs : BounceDurationMs;
+
+        if (elapsed >= duration)
         {
-            elapsed += 16.67;
-
-            if (elapsed >= BounceDurationMs)
-            {
-                timer.Stop();
-                anim.Scale.ScaleX = 1.0;
-                anim.Scale.ScaleY = 1.0;
-                anim.Rotate.Angle = 0;
-                anim.Translate.Y = 0;
-                return;
-            }
-
-            if (elapsed <= PressDurationMs)
-            {
-                // 起势：横向撑大、纵向压扁、轻微倾斜
-                double p = EaseOutCubic(elapsed / PressDurationMs);
-                anim.Scale.ScaleX = 1.0 + (PeakScaleX - 1.0) * p;
-                anim.Scale.ScaleY = 1.0 + (PeakScaleY - 1.0) * p;
-                anim.Rotate.Angle = PeakAngle * p;
-                anim.Translate.Y = PeakShiftY * p;
-            }
-            else
-            {
-                // 弹性回弹
-                double p = (elapsed - PressDurationMs) / (BounceDurationMs - PressDurationMs);
-                double e2 = EaseOutElastic(p);
-                anim.Scale.ScaleX = PeakScaleX + (1.0 - PeakScaleX) * e2;
-                anim.Scale.ScaleY = PeakScaleY + (1.0 - PeakScaleY) * e2;
-                anim.Rotate.Angle = PeakAngle * (1.0 - e2);
-                anim.Translate.Y = PeakShiftY * (1.0 - e2);
-            }
+            anim.Timer.Stop();
+            anim.Scale.ScaleX = 1.0;
+            anim.Scale.ScaleY = 1.0;
+            anim.Rotate.Angle = 0;
+            anim.Translate.Y = 0;
+            return;
         }
 
-        timer.Start();
-    }
-
-    private void StartSpin(UIElement icon, IconAnim anim)
-    {
-        var timer = GetTimer(icon);
-        double elapsed = 0;
-
-        timer.Tick -= OnSpinTick;
-        timer.Tick += OnSpinTick;
-
-        void OnSpinTick(object? s, object e)
+        if (anim.IsSpin)
         {
-            elapsed += 16.67;
-
-            if (elapsed >= SpinDurationMs)
-            {
-                timer.Stop();
-                anim.Rotate.Angle = 0;
-                anim.Scale.ScaleX = 1.0;
-                anim.Scale.ScaleY = 1.0;
-                anim.Translate.Y = 0;
-                return;
-            }
-
             double p = elapsed / SpinDurationMs;
 
-            // 转一圈（先快后慢）
+            // 转一圈（先快后慢），同步做缩放脉冲与轻微跳动
             anim.Rotate.Angle = 360.0 * EaseOutCubic(p);
 
-            // 同步做一个缩放脉冲，让转动更醒目
             double pulse = Math.Sin(p * Math.PI);
             anim.Scale.ScaleX = 1.0 + 0.38 * pulse;
             anim.Scale.ScaleY = 1.0 + 0.38 * pulse;
             anim.Translate.Y = -5.0 * pulse;
         }
-
-        timer.Start();
+        else if (elapsed <= PressDurationMs)
+        {
+            // 起势：横向撑大、纵向压扁、轻微倾斜、上跳
+            double p = EaseOutCubic(elapsed / PressDurationMs);
+            anim.Scale.ScaleX = 1.0 + (PeakScaleX - 1.0) * p;
+            anim.Scale.ScaleY = 1.0 + (PeakScaleY - 1.0) * p;
+            anim.Rotate.Angle = PeakAngle * p;
+            anim.Translate.Y = PeakShiftY * p;
+        }
+        else
+        {
+            // 弹性回弹
+            double p = (elapsed - PressDurationMs) / (BounceDurationMs - PressDurationMs);
+            double e2 = EaseOutElastic(p);
+            anim.Scale.ScaleX = PeakScaleX + (1.0 - PeakScaleX) * e2;
+            anim.Scale.ScaleY = PeakScaleY + (1.0 - PeakScaleY) * e2;
+            anim.Rotate.Angle = PeakAngle * (1.0 - e2);
+            anim.Translate.Y = PeakShiftY * (1.0 - e2);
+        }
     }
 
-    private DispatcherQueueTimer GetTimer(UIElement icon)
+    private DispatcherQueueTimer CreateTimer(UIElement icon)
     {
-        if (_timers.TryGetValue(icon, out var existing))
-            return existing;
-
         var timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(16);
-        _timers[icon] = timer;
+        // handler 只在创建时挂一次，内部按 icon 取状态
+        timer.Tick += (s, e) => OnAnimTick(icon);
         return timer;
     }
 
