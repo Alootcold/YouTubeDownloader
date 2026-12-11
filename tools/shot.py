@@ -17,7 +17,7 @@ def cb(h, l):
     if user32.IsWindowVisible(h):
         buf = ctypes.create_unicode_buffer(256)
         user32.GetWindowTextW(h, buf, 256)
-        if "YouTube" in buf.value:
+        if "VideoKeep" in buf.value or "YouTubeDownloader" in buf.value:
             found.append(h)
             return False
     return True

@@ -7,6 +7,12 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Platforms>x86;x64;ARM64</Platforms>
     <RuntimeIdentifiers>win-x86;win-x64;win-arm64</RuntimeIdentifiers>
+    <!-- unpackaged 运行需要 bootstrapper 自动初始化 WinAppSDK 运行时 -->
+    <WindowsAppSdkBootstrapInitialize>true</WindowsAppSdkBootstrapInitialize>
+    <WindowsAppSdkDeploymentManagerInitialize>false</WindowsAppSdkDeploymentManagerInitialize>
+    <!-- unpackaged 运行需要 bootstrapper 自动初始化 WinAppSDK 运行时 -->
+    <WindowsAppSdkBootstrapInitialize>true</WindowsAppSdkBootstrapInitialize>
+    <WindowsAppSdkDeploymentManagerInitialize>false</WindowsAppSdkDeploymentManagerInitialize>
     <UseWinUI>true</UseWinUI>
     <WinUISDKReferences>false</WinUISDKReferences>
     <EnableMsixTooling>true</EnableMsixTooling>
@@ -41,11 +47,6 @@
     <Content Include="Assets\Wide310x150Logo.scale-200.png" />
   </ItemGroup>
 
-  <!-- 第三方动画图标（Lottie，Generative Icons 开源库，MIT 许可） -->
-  <ItemGroup>
-    <Content Include="Assets\AnimatedIcons\*.lottie" CopyToOutputDirectory="PreserveNewest" />
-  </ItemGroup>
-
   <!-- 内置固定版本引擎：随应用分发，不参与网络更新（x64） -->  <ItemGroup>
     <Content Include="BundledEngines\ffmpeg.exe" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="BundledEngines\ffprobe.exe" CopyToOutputDirectory="PreserveNewest" />
@@ -61,7 +62,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="AnimationImage.WinUI" Version="3.0.0" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
   </ItemGroup>

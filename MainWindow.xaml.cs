@@ -1,5 +1,5 @@
-using AnimationImage;
 using Microsoft.UI;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Navigation;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using WinRT.Interop;
 
 namespace YouTubeDownloader;
@@ -67,86 +68,174 @@ public sealed partial class MainWindow : Window
         _navReady = true;
         RootNav.SelectedItem = NavHome;
 
-        SetupLottieIcons();
+        SetupNavIconAnimations();
     }
 
     /// <summary>
-    /// 用第三方 Lottie 动画图标（Generative Icons 开源库，MIT 许可）替换侧栏静态图标。
-    /// 动画通过 AnimationImage 附加到 FontIcon 上，平时停在静止帧，悬停或点击时播放一次。
+    /// 侧栏图标动画：点击时压扁再弹性回弹（仿 Microsoft Store），设置齿轮额外转一圈。
+    /// 刻意不使用 Storyboard/DoubleAnimation —— 那些 native 动画对象在快速点击时会触发
+    /// COM 访问冲突（0xc0000005）。这里改用 DispatcherQueueTimer 逐帧写 RenderTransform 属性，
+    /// 纯托管、无 native 动画对象，重复点击也只是重启动画计时，不会崩。
     /// </summary>
-    private void SetupLottieIcons()
+    private void SetupNavIconAnimations()
     {
-        var map = new (NavigationViewItem Item, FontIcon Icon, string Asset)[]
+        var items = new (NavigationViewItem Item, bool Spin)[]
         {
-            (NavHome, IconHome, "home.lottie"),
-            (NavDownloads, IconDownloads, "download.lottie"),
-            (NavHistory, IconHistory, "library-shelf.lottie"),
-            (NavTools, IconTools, "toolbox.lottie"),
-            (NavAbout, IconAbout, "info.lottie")
+            (NavHome, false),
+            (NavDownloads, false),
+            (NavHistory, false),
+            (NavTools, false),
+            (NavSettings, true),
+            (NavAbout, false)
         };
 
-        foreach (var (item, icon, asset) in map)
+        foreach (var (item, spin) in items)
         {
-            try
+            if (item.Icon is not UIElement icon)
+                continue;
+
+            icon.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
+
+            if (spin)
             {
-                var options = new AnimatableBitmapOptions
-                {
-                    Source = new Uri($"ms-appx:///Assets/AnimatedIcons/{asset}"),
-                    UseGPU = true,
-                    Preload = false
-                };
-
-                var bitmap = AnimatableBitmapFactory.Default.Create(options);
-                if (bitmap is null)
-                    continue;
-
-                // 附加属性：把动画挂到 FontIcon 上，FontIcon 仍是合法的 IconElement
-                AnimatableBitmap.SetSource(icon, bitmap);
-                AnimatableBitmap.SetAutoStart(icon, false);
-                AnimatableBitmap.SetStretch(icon, Stretch.Uniform);
-
-                _lottieBitmaps[icon] = bitmap;
-
-                item.PointerEntered += LottieItem_PointerEntered;
-                item.PointerPressed += LottieItem_PointerPressed;
+                // 齿轮：旋转，用 RotateTransform
+                icon.RenderTransform = new RotateTransform();
+                _spinIcons[item] = icon;
             }
-            catch (Exception ex)
+            else
             {
-                App.LogCrash("[Lottie] " + asset + " 加载失败: " + ex.Message);
+                // 其余：压扁回弹，用 ScaleTransform
+                icon.RenderTransform = new ScaleTransform();
+                _bounceIcons[item] = icon;
             }
+
+            item.Tapped += NavItem_Tapped;
         }
     }
 
-    private readonly Dictionary<FontIcon, AnimatableBitmap> _lottieBitmaps = new();
+    private readonly Dictionary<NavigationViewItem, UIElement> _bounceIcons = new();
+    private readonly Dictionary<NavigationViewItem, UIElement> _spinIcons = new();
 
-    private void LottieItem_PointerEntered(object sender, PointerRoutedEventArgs e)
+    private void NavItem_Tapped(object sender, TappedRoutedEventArgs e)
     {
-        PlayLottieAction(sender as NavigationViewItem);
-    }
-
-    private void LottieItem_PointerPressed(object sender, PointerRoutedEventArgs e)
-    {
-        PlayLottieAction(sender as NavigationViewItem);
-    }
-
-    /// <summary>从头播放一次动作段动画。</summary>
-    private void PlayLottieAction(NavigationViewItem? item)
-    {
-        if (item?.Icon is not FontIcon icon)
+        if (sender is not NavigationViewItem item)
             return;
 
-        if (!_lottieBitmaps.TryGetValue(icon, out var bitmap))
+        if (item.Icon is not UIElement icon)
             return;
 
-        try
+        if (icon.RenderTransform is ScaleTransform)
+            StartBounce(icon);
+        else if (icon.RenderTransform is RotateTransform)
+            StartSpin(icon);
+    }
+
+    // ---- 动画计时器 ----
+
+    private readonly Dictionary<UIElement, DispatcherQueueTimer> _timers = new();
+
+    private const double BounceDurationMs = 620;
+    private const double PressDurationMs = 80;
+    private const double SpinDurationMs = 700;
+
+    private void StartBounce(UIElement icon)
+    {
+        if (icon.RenderTransform is not ScaleTransform scale)
+            return;
+
+        var timer = GetTimer(icon);
+        double elapsed = 0;
+
+        timer.Tick -= OnBounceTick;
+        timer.Tick += OnBounceTick;
+
+        void OnBounceTick(object? s, object e)
         {
-            // 复位到开头再播放，避免连续点击时停在上一帧
-            AnimatableBitmap.SetAnimationTime(icon, 0);
-            bitmap.BeginCommand.Execute(null);
+            elapsed += 16.67;
+            if (elapsed >= BounceDurationMs)
+            {
+                timer.Stop();
+                scale.ScaleX = 1.0;
+                scale.ScaleY = 1.0;
+                return;
+            }
+
+            if (elapsed <= PressDurationMs)
+            {
+                // 起势压扁：横向涨、纵向扁
+                double p = EaseOutCubic(elapsed / PressDurationMs);
+                scale.ScaleX = 1.0 + 0.18 * p;
+                scale.ScaleY = 1.0 - 0.18 * p;
+            }
+            else
+            {
+                // 弹性回弹
+                double p = (elapsed - PressDurationMs) / (BounceDurationMs - PressDurationMs);
+                double e2 = EaseOutElastic(p);
+                scale.ScaleX = 1.18 + (1.0 - 1.18) * e2;
+                scale.ScaleY = 0.82 + (1.0 - 0.82) * e2;
+            }
         }
-        catch
+
+        timer.Start();
+    }
+
+    private void StartSpin(UIElement icon)
+    {
+        if (icon.RenderTransform is not RotateTransform rotate)
+            return;
+
+        var timer = GetTimer(icon);
+        double elapsed = 0;
+
+        timer.Tick -= OnSpinTick;
+        timer.Tick += OnSpinTick;
+
+        void OnSpinTick(object? s, object e)
         {
+            elapsed += 16.67;
+            if (elapsed >= SpinDurationMs)
+            {
+                timer.Stop();
+                rotate.Angle = 0;
+                return;
+            }
+
+            double p = elapsed / SpinDurationMs;
+            rotate.Angle = 360.0 * EaseOutCubic(p);
         }
+
+        timer.Start();
+    }
+
+    private DispatcherQueueTimer GetTimer(UIElement icon)
+    {
+        if (_timers.TryGetValue(icon, out var existing))
+            return existing;
+
+        var timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+        timer.Interval = TimeSpan.FromMilliseconds(16);
+        _timers[icon] = timer;
+        return timer;
+    }
+
+    private static double EaseOutCubic(double t)
+    {
+        t = Math.Clamp(t, 0, 1);
+        double inv = 1 - t;
+        return 1 - inv * inv * inv;
+    }
+
+    /// <summary>标准 elastic ease-out（周期 0.75，对应 WinUI ElasticEase Springiness=4）。</summary>
+    private static double EaseOutElastic(double t)
+    {
+        t = Math.Clamp(t, 0, 1);
+        if (t <= 0) return 0;
+        if (t >= 1) return 1;
+
+        const double period = 0.75;
+        double s = period / 4;
+        return Math.Pow(2, -10 * t) * Math.Sin((t - s) * (2 * Math.PI) / period) + 1;
     }
 
     private void RootNav_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)

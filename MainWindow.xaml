@@ -70,11 +70,7 @@
 
                 <NavigationViewItem x:Name="NavSettings" Tag="Settings" Content="偏好">
                     <NavigationViewItem.Icon>
-                        <AnimatedIcon AnimatedIcon.State="Normal">
-                            <AnimatedIcon.Source>
-                                <animatedvisuals:AnimatedSettingsVisualSource xmlns:animatedvisuals="using:Microsoft.UI.Xaml.Controls.AnimatedVisuals" />
-                            </AnimatedIcon.Source>
-                        </AnimatedIcon>
+                        <FontIcon x:Name="IconSettings" Glyph="&#xE713;" FontFamily="Segoe MDL2 Assets" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
 
