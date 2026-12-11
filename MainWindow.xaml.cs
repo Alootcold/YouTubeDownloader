@@ -1,4 +1,4 @@
-using CommunityToolkit.WinUI.Lottie;
+using AnimationImage;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -71,12 +71,12 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 用第三方 Lottie 动画图标（Generative Icons 开源库）替换侧栏静态图标。
-    /// 平时停在静止帧，悬停或点击时播放一次 action 动画。
+    /// 用第三方 Lottie 动画图标（Generative Icons 开源库，MIT 许可）替换侧栏静态图标。
+    /// 动画通过 AnimationImage 附加到 FontIcon 上，平时停在静止帧，悬停或点击时播放一次。
     /// </summary>
     private void SetupLottieIcons()
     {
-        var map = new (NavigationViewItem Item, FontIcon Fallback, string Asset)[]
+        var map = new (NavigationViewItem Item, FontIcon Icon, string Asset)[]
         {
             (NavHome, IconHome, "home.lottie"),
             (NavDownloads, IconDownloads, "download.lottie"),
@@ -85,58 +85,64 @@ public sealed partial class MainWindow : Window
             (NavAbout, IconAbout, "info.lottie")
         };
 
-        foreach (var (item, fallback, asset) in map)
+        foreach (var (item, icon, asset) in map)
         {
             try
             {
-                var source = new LottieVisualSource
+                var options = new AnimatableBitmapOptions
                 {
-                    UriSource = new Uri($"ms-appx:///Assets/AnimatedIcons/{asset}")
+                    Source = new Uri($"ms-appx:///Assets/AnimatedIcons/{asset}"),
+                    UseGPU = true,
+                    Preload = false
                 };
 
-                var animated = new AnimatedIcon
-                {
-                    Source = source,
-                    FallbackIconSource = new FontIconSource { Glyph = fallback.Glyph }
-                };
+                var bitmap = AnimatableBitmapFactory.Default.Create(options);
+                if (bitmap is null)
+                    continue;
 
-                AnimatedIcon.SetState(animated, "Normal");
-                item.Icon = animated;
-                _lottieIcons[item] = animated;
+                // 附加属性：把动画挂到 FontIcon 上，FontIcon 仍是合法的 IconElement
+                AnimatableBitmap.SetSource(icon, bitmap);
+                AnimatableBitmap.SetAutoStart(icon, false);
+                AnimatableBitmap.SetStretch(icon, Stretch.Uniform);
+
+                _lottieBitmaps[icon] = bitmap;
 
                 item.PointerEntered += LottieItem_PointerEntered;
                 item.PointerPressed += LottieItem_PointerPressed;
             }
-            catch
+            catch (Exception ex)
             {
-                // 资源缺失或解码失败时保留原静态图标
+                App.LogCrash("[Lottie] " + asset + " 加载失败: " + ex.Message);
             }
         }
     }
 
-    private readonly Dictionary<NavigationViewItem, AnimatedIcon> _lottieIcons = new();
-
-    private static AnimatedIcon? FindIcon(object sender) =>
-        (sender as NavigationViewItem)?.Icon as AnimatedIcon;
+    private readonly Dictionary<FontIcon, AnimatableBitmap> _lottieBitmaps = new();
 
     private void LottieItem_PointerEntered(object sender, PointerRoutedEventArgs e)
     {
-        if (FindIcon(sender) is AnimatedIcon animated)
-            SetLottieState(animated, "PointerOver");
+        PlayLottieAction(sender as NavigationViewItem);
     }
 
     private void LottieItem_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        if (FindIcon(sender) is AnimatedIcon animated)
-            SetLottieState(animated, "Pressed");
+        PlayLottieAction(sender as NavigationViewItem);
     }
 
-    /// <summary>切换 AnimatedIcon 状态；Lottie 源无对应 marker 时忽略。</summary>
-    private static void SetLottieState(AnimatedIcon animated, string state)
+    /// <summary>从头播放一次动作段动画。</summary>
+    private void PlayLottieAction(NavigationViewItem? item)
     {
+        if (item?.Icon is not FontIcon icon)
+            return;
+
+        if (!_lottieBitmaps.TryGetValue(icon, out var bitmap))
+            return;
+
         try
         {
-            AnimatedIcon.SetState(animated, state);
+            // 复位到开头再播放，避免连续点击时停在上一帧
+            AnimatableBitmap.SetAnimationTime(icon, 0);
+            bitmap.BeginCommand.Execute(null);
         }
         catch
         {
