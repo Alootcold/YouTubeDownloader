@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="512" height="512">
+  <defs>
+    <clipPath id="round">
+      <rect x="0" y="0" width="100" height="100" rx="20" ry="20"/>
+    </clipPath>
+  </defs>
+  
+  <!-- 背景 - 填满整个画布 -->
+  <rect x="0" y="0" width="100" height="100" rx="20" ry="20" fill="#FF0000"/>
+  
+  <!-- 播放按钮 - 居中偏上 -->
+  <polygon points="40,24 40,52 62,38" fill="white"/>
+  
+  <!-- 箭头 - 跟随上移 -->
+  <line x1="50" y1="56" x2="50" y2="74" stroke="white" stroke-width="6" stroke-linecap="round"/>
+  <polyline points="42,66 50,74 58,66" stroke="white" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
