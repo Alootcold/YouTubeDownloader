@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "VideoKeep (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "VideoKeep (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}

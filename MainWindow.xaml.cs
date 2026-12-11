@@ -1,0 +1,193 @@
+using CommunityToolkit.WinUI.Lottie;
+using Microsoft.UI;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
+using Microsoft.UI.Xaml.Navigation;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using WinRT.Interop;
+
+namespace YouTubeDownloader;
+
+public sealed partial class MainWindow : Window
+{
+    private static MainWindow? _instance;
+    public static MainWindow? Instance => _instance;
+
+    private bool _navReady;
+
+    public MainWindow()
+    {
+        _instance = this;
+        InitializeComponent();
+        ConfigureTitleBar();
+    }
+
+    /// <summary>
+    /// 内容延伸到标题栏，用独立的 TitleBarHost 作拖拽区，并定制右上系统按钮配色。
+    /// </summary>
+    private void ConfigureTitleBar()
+    {
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(TitleBarHost);
+
+        try
+        {
+            IntPtr hwnd = WindowNative.GetWindowHandle(this);
+            WindowId windowId = Win32Interop.GetWindowIdFromWindow(hwnd);
+            AppWindow? appWindow = AppWindow.GetFromWindowId(windowId);
+            if (appWindow is null)
+                return;
+
+            AppWindowTitleBar titleBar = appWindow.TitleBar;
+            titleBar.ButtonBackgroundColor = Windows.UI.Color.FromArgb(0, 0, 0, 0);
+            titleBar.ButtonInactiveBackgroundColor = Windows.UI.Color.FromArgb(0, 0, 0, 0);
+            titleBar.ButtonHoverBackgroundColor = Windows.UI.Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF);
+            titleBar.ButtonPressedBackgroundColor = Windows.UI.Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF);
+            titleBar.ButtonForegroundColor = Windows.UI.Color.FromArgb(0xFF, 0xF5, 0xF5, 0xF7);
+            titleBar.ButtonInactiveForegroundColor = Windows.UI.Color.FromArgb(0x99, 0xA1, 0xA1, 0xB0);
+            titleBar.ButtonHoverForegroundColor = Windows.UI.Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF);
+            titleBar.ButtonPressedForegroundColor = Windows.UI.Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF);
+        }
+        catch (Exception)
+        {
+            // Windows 10 上标题栏定制 API 支持有限，失败时退回默认标题栏
+        }
+    }
+
+    private void RootNav_Loaded(object sender, RoutedEventArgs e)
+    {
+        // 默认收起，并选中首页
+        RootNav.IsPaneOpen = false;
+        _navReady = true;
+        RootNav.SelectedItem = NavHome;
+
+        SetupLottieIcons();
+    }
+
+    /// <summary>
+    /// 用第三方 Lottie 动画图标（Generative Icons 开源库）替换侧栏静态图标。
+    /// 平时停在静止帧，悬停或点击时播放一次 action 动画。
+    /// </summary>
+    private void SetupLottieIcons()
+    {
+        var map = new (NavigationViewItem Item, FontIcon Fallback, string Asset)[]
+        {
+            (NavHome, IconHome, "home.lottie"),
+            (NavDownloads, IconDownloads, "download.lottie"),
+            (NavHistory, IconHistory, "library-shelf.lottie"),
+            (NavTools, IconTools, "toolbox.lottie"),
+            (NavAbout, IconAbout, "info.lottie")
+        };
+
+        foreach (var (item, fallback, asset) in map)
+        {
+            try
+            {
+                var source = new LottieVisualSource
+                {
+                    UriSource = new Uri($"ms-appx:///Assets/AnimatedIcons/{asset}")
+                };
+
+                var animated = new AnimatedIcon
+                {
+                    Source = source,
+                    FallbackIconSource = new FontIconSource { Glyph = fallback.Glyph }
+                };
+
+                AnimatedIcon.SetState(animated, "Normal");
+                item.Icon = animated;
+                _lottieIcons[item] = animated;
+
+                item.PointerEntered += LottieItem_PointerEntered;
+                item.PointerPressed += LottieItem_PointerPressed;
+            }
+            catch
+            {
+                // 资源缺失或解码失败时保留原静态图标
+            }
+        }
+    }
+
+    private readonly Dictionary<NavigationViewItem, AnimatedIcon> _lottieIcons = new();
+
+    private static AnimatedIcon? FindIcon(object sender) =>
+        (sender as NavigationViewItem)?.Icon as AnimatedIcon;
+
+    private void LottieItem_PointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        if (FindIcon(sender) is AnimatedIcon animated)
+            SetLottieState(animated, "PointerOver");
+    }
+
+    private void LottieItem_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (FindIcon(sender) is AnimatedIcon animated)
+            SetLottieState(animated, "Pressed");
+    }
+
+    /// <summary>切换 AnimatedIcon 状态；Lottie 源无对应 marker 时忽略。</summary>
+    private static void SetLottieState(AnimatedIcon animated, string state)
+    {
+        try
+        {
+            AnimatedIcon.SetState(animated, state);
+        }
+        catch
+        {
+        }
+    }
+
+    private void RootNav_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    {
+        if (!_navReady || args.SelectedItem is not NavigationViewItem item || item.Tag is not string tag)
+            return;
+
+        NavigateTo(tag);
+    }
+
+    private void NavigateTo(string tag)
+    {
+        Type? pageType = tag switch
+        {
+            "Home" => typeof(Views.HomePage),
+            "DownloadList" => typeof(Views.DownloadListPage),
+            "History" => typeof(Views.HistoryPage),
+            "Tools" => typeof(Views.ToolsPage),
+            "Settings" => typeof(Views.SettingsPage),
+            "About" => typeof(Views.AboutPage),
+            _ => null
+        };
+
+        if (pageType is not null && ContentFrame.CurrentSourcePageType != pageType)
+        {
+            ContentFrame.Navigate(pageType);
+        }
+    }
+
+    private void ContentFrame_Navigated(object sender, NavigationEventArgs e)
+    {
+        if (ContentFrame.Content is not UIElement content)
+            return;
+
+        DoubleAnimation animation = new DoubleAnimation
+        {
+            From = 0,
+            To = 1,
+            Duration = new Duration(TimeSpan.FromMilliseconds(180)),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+
+        Storyboard.SetTarget(animation, content);
+        Storyboard.SetTargetProperty(animation, "Opacity");
+
+        Storyboard storyboard = new Storyboard();
+        storyboard.Children.Add(animation);
+        storyboard.Begin();
+    }
+}

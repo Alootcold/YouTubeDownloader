@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- 状态画刷：供状态文本转换器按 key 查找使用 -->
+    <SolidColorBrush x:Key="BrandBrush" Color="#FFFF4D6D" />
+    <SolidColorBrush x:Key="WarningBrush" Color="#FFF5C451" />
+    <SolidColorBrush x:Key="SuccessBrush" Color="#FF3DD68C" />
+    <SolidColorBrush x:Key="DangerBrush" Color="#FFFF6B5E" />
+    <SolidColorBrush x:Key="TextTertiaryBrush" Color="#FF757588" />
+
+</ResourceDictionary>
