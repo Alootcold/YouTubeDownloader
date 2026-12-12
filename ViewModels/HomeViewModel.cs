@@ -185,7 +185,13 @@ public class HomeViewModel : ViewModelBase
                 {
                     AvailableQualities.Add(quality);
                 }
-                SelectedQuality = "best";
+
+                // 默认选最高分辨率（列表已按降序排好），让用户直接看到画质。
+                // 注意 SelectedQuality 初值是 "best"，解析后如果仍赋 "best"，
+                // SetProperty 因值未变不发通知，ComboBox 在列表 Clear/Add 后丢失选中项，
+                // 就会显示空白（展开却有选项）。这里显式通知一次。
+                SelectedQuality = info.AvailableQualities.FirstOrDefault() ?? "best";
+                OnPropertyChanged(nameof(SelectedQuality));
             }
             else
             {
