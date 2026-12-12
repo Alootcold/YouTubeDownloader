@@ -155,10 +155,17 @@ public class DownloadEngineService
             var outputTask = process.StandardOutput.ReadToEndAsync();
             var errorTask = process.StandardError.ReadToEndAsync();
 
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            // yt-dlp.exe 是 PyInstaller 单文件，首次运行需要解压自身，超时给足
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             try
             {
-                await process.WaitForExitAsync(timeout.Token);
+                // 进程退出与两个输出流必须一起等待。
+                // 只等进程退出的话，管道里的数据可能尚未被读走，
+                // 在 WinUI 的 UI 线程上会拿到空输出（表现为"装了却显示未知版本"）。
+                await Task.WhenAll(
+                    process.WaitForExitAsync(timeout.Token),
+                    outputTask,
+                    errorTask);
             }
             catch (OperationCanceledException)
             {
@@ -167,10 +174,11 @@ public class DownloadEngineService
             }
 
             var output = await outputTask;
-            await errorTask;
 
             if (string.IsNullOrWhiteSpace(output))
+            {
                 return null;
+            }
 
             return output.Trim().Split('\n')[0].Trim();
         }
@@ -217,6 +225,14 @@ public class DownloadEngineService
 
             var version = await GetEngineVersionAsync(type);
             await SaveEngineVersionAsync(type, version ?? "unknown");
+
+            // 替换完成后必须确认引擎真的就位，否则会出现"提示已更新但实际没装上"
+            if (!IsEngineInstalled(type))
+            {
+                EngineUpdateFailed?.Invoke(this, new EngineUpdateEventArgs(
+                    type, engineInfo.Name, "引擎文件未能就位，请检查安装目录权限后重试"));
+                return false;
+            }
 
             EngineUpdateCompleted?.Invoke(this, new EngineUpdateEventArgs(type, engineInfo.Name, version));
             return true;

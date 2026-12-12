@@ -15,8 +15,8 @@ public class SettingsViewModel : ViewModelBase
     /// <summary>批量更新时抑制逐个引擎的弹窗，改为结束时统一提示。</summary>
     private bool _suppressUpdateDialog;
 
-    /// <summary>防止 LoadSettings 重入，避免重复启动引擎进程。</summary>
-    private int _isLoadingSettings;
+    /// <summary>串行化引擎状态刷新，避免并发启动引擎进程。</summary>
+    private readonly SemaphoreSlim _loadGate = new(1, 1);
 
     private string _downloadPath = string.Empty;
     private string _convertPath = string.Empty;
@@ -52,7 +52,7 @@ public class SettingsViewModel : ViewModelBase
         UpdateDenoCommand = new AsyncRelayCommand(() => UpdateEngineAsync(EngineType.Deno));
         UpdateAllCommand = new AsyncRelayCommand(UpdateAllEnginesAsync);
 
-        LoadSettings();
+        _ = LoadSettingsAsync();
     }
 
     public string DownloadPath
@@ -166,55 +166,50 @@ public class SettingsViewModel : ViewModelBase
 
     /// <summary>
     /// 重新读取设置与引擎版本。
-    /// 用互斥标记避免批量更新时重复触发多次版本探测（每次探测都会启动引擎进程）。
+    /// 用信号量串行化所有调用：既避免重复启动引擎进程，又保证每次调用都会真正执行。
+    /// 之前用互斥标记直接丢弃并发调用，会导致更新完成后的刷新被跳过，界面版本状态不更新。
     /// </summary>
-    private async void LoadSettings()
+    private async Task LoadSettingsAsync()
     {
-        if (Interlocked.Exchange(ref _isLoadingSettings, 1) == 1)
-            return;
-
+        await _loadGate.WaitAsync();
         try
         {
             var settings = _settingsService.GetSettings();
+
+            // 先取快照再 await：等待期间引擎文件可能被更新/删除，
+            // 直接在 UI 回调里读属性会出现"未安装却显示版本"之类的错乱。
+            bool ytDlpInstalled = _engineService.IsEngineInstalled(EngineType.YtDlp);
+            bool ffmpegInstalled = _engineService.IsEngineInstalled(EngineType.Ffmpeg);
+            bool denoInstalled = _engineService.IsEngineInstalled(EngineType.Deno);
+
             _dispatcherQueue.TryEnqueue(() =>
             {
                 DownloadPath = settings.DownloadPath;
                 ConvertPath = _settingsService.GetConvertPath();
-            });
 
-            _dispatcherQueue.TryEnqueue(() =>
-            {
-                IsYtDlpInstalled = _engineService.IsEngineInstalled(EngineType.YtDlp);
-                IsFfmpegInstalled = _engineService.IsEngineInstalled(EngineType.Ffmpeg);
-                IsDenoInstalled = _engineService.IsEngineInstalled(EngineType.Deno);
+                IsYtDlpInstalled = ytDlpInstalled;
+                IsFfmpegInstalled = ffmpegInstalled;
+                IsDenoInstalled = denoInstalled;
             });
 
             var ytDlpVer = await _engineService.GetEngineVersionAsync(EngineType.YtDlp);
-            _dispatcherQueue.TryEnqueue(() =>
-            {
-                YtDlpVersion = IsYtDlpInstalled ? (ytDlpVer ?? "未知版本") : "未安装";
-            });
-
             var ffmpegVer = await _engineService.GetEngineVersionAsync(EngineType.Ffmpeg);
-            _dispatcherQueue.TryEnqueue(() =>
-            {
-                FfmpegVersion = IsFfmpegInstalled ? (ffmpegVer ?? "未知版本") : "未安装";
-            });
-
             var denoVer = await _engineService.GetEngineVersionAsync(EngineType.Deno);
+
             _dispatcherQueue.TryEnqueue(() =>
             {
-                DenoVersion = IsDenoInstalled ? (denoVer ?? "未知版本") : "未安装";
+                YtDlpVersion = ytDlpInstalled ? (ytDlpVer ?? "未知版本") : "未安装";
+                FfmpegVersion = ffmpegInstalled ? (ffmpegVer ?? "未知版本") : "未安装";
+                DenoVersion = denoInstalled ? (denoVer ?? "未知版本") : "未安装";
             });
         }
         catch (Exception ex)
         {
-            // async void 的异常会直接终止进程，这里必须兜住
             System.Diagnostics.Debug.WriteLine($"[SettingsViewModel] LoadSettings 错误: {ex.Message}");
         }
         finally
         {
-            Interlocked.Exchange(ref _isLoadingSettings, 0);
+            _loadGate.Release();
         }
     }
 
@@ -354,7 +349,7 @@ public class SettingsViewModel : ViewModelBase
             _suppressUpdateDialog = false;
         }
 
-        LoadSettings();
+        _ = LoadSettingsAsync();
 
         await _dialogService.ShowInfoAsync(
             "更新完成",
@@ -381,8 +376,10 @@ public class SettingsViewModel : ViewModelBase
 
         _dispatcherQueue.TryEnqueue(() =>
         {
-            StatusMessage = $"{e.EngineName} 已更新到版本: {e.Version}";
-            LoadSettings();
+            StatusMessage = string.IsNullOrWhiteSpace(e.Version)
+                ? $"{e.EngineName} 已更新完成"
+                : $"{e.EngineName} 已更新到版本: {e.Version}";
+            _ = LoadSettingsAsync();
         });
 
         if (!suppress)
