@@ -79,17 +79,10 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private void SetupNavIconAnimations()
     {
-        var items = new (NavigationViewItem Item, bool Spin)[]
-        {
-            (NavHome, false),
-            (NavDownloads, false),
-            (NavHistory, false),
-            (NavTools, false),
-            (NavSettings, true),
-            (NavAbout, false)
-        };
+        // 齿轮（NavSettings）用 WinUI 内置 AnimatedSettingsVisualSource，自带动画，无需自绘
+        var items = new[] { NavHome, NavDownloads, NavHistory, NavTools, NavAbout };
 
-        foreach (var (item, spin) in items)
+        foreach (var item in items)
         {
             if (item.Icon is not UIElement icon)
                 continue;
@@ -106,7 +99,7 @@ public sealed partial class MainWindow : Window
             group.Children.Add(translate);
             icon.RenderTransform = group;
 
-            var anim = new IconAnim(scale, rotate, translate, spin, CreateTimer(icon));
+            var anim = new IconAnim(scale, rotate, translate, CreateTimer(icon));
             _iconAnims[icon] = anim;
 
             // 按下即动（视觉反馈最快），松手不重复触发
@@ -124,17 +117,15 @@ public sealed partial class MainWindow : Window
         public ScaleTransform Scale { get; }
         public RotateTransform Rotate { get; }
         public TranslateTransform Translate { get; }
-        public bool IsSpin { get; }
         public long StartTicks { get; set; }
         public DispatcherQueueTimer Timer { get; }
 
         public IconAnim(ScaleTransform scale, RotateTransform rotate, TranslateTransform translate,
-                        bool isSpin, DispatcherQueueTimer timer)
+                        DispatcherQueueTimer timer)
         {
             Scale = scale;
             Rotate = rotate;
             Translate = translate;
-            IsSpin = isSpin;
             Timer = timer;
         }
     }
@@ -158,8 +149,6 @@ public sealed partial class MainWindow : Window
 
     private const double PressDurationMs = 110;
     private const double BounceDurationMs = 720;
-    private const double SpinDurationMs = 820;
-
     // 峰值：横向撑大、纵向压扁，并伴随倾斜与上跳
     private const double PeakScaleX = 1.45;
     private const double PeakScaleY = 0.62;
@@ -192,9 +181,7 @@ public sealed partial class MainWindow : Window
         // 用真实时间计算进度，避免 timer 间隔漂移导致动画时长不准
         double elapsed = Environment.TickCount64 - anim.StartTicks;
 
-        double duration = anim.IsSpin ? SpinDurationMs : BounceDurationMs;
-
-        if (elapsed >= duration)
+        if (elapsed >= BounceDurationMs)
         {
             anim.Timer.Stop();
             anim.Scale.ScaleX = 1.0;
@@ -204,19 +191,7 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        if (anim.IsSpin)
-        {
-            double p = elapsed / SpinDurationMs;
-
-            // 转一圈（先快后慢），同步做缩放脉冲与轻微跳动
-            anim.Rotate.Angle = 360.0 * EaseOutCubic(p);
-
-            double pulse = Math.Sin(p * Math.PI);
-            anim.Scale.ScaleX = 1.0 + 0.38 * pulse;
-            anim.Scale.ScaleY = 1.0 + 0.38 * pulse;
-            anim.Translate.Y = -5.0 * pulse;
-        }
-        else if (elapsed <= PressDurationMs)
+        if (elapsed <= PressDurationMs)
         {
             // 起势：横向撑大、纵向压扁、轻微倾斜、上跳
             double p = EaseOutCubic(elapsed / PressDurationMs);
