@@ -373,17 +373,23 @@ public class SettingsViewModel : ViewModelBase
 
     private void OnEngineUpdateCompleted(object? sender, EngineUpdateEventArgs e)
     {
+        // 必须在事件触发的同步时刻判断是否弹窗。
+        // 若把判断放进 TryEnqueue 回调里，批量更新时 finally 里的
+        // _suppressUpdateDialog = false 可能已经执行完，导致事件弹窗
+        // 与批量结束后的统一提示重复弹两次。
+        bool suppress = _suppressUpdateDialog;
+
         _dispatcherQueue.TryEnqueue(() =>
         {
             StatusMessage = $"{e.EngineName} 已更新到版本: {e.Version}";
             LoadSettings();
-
-            if (!_suppressUpdateDialog)
-            {
-                // 事件回调里不能 await，这里把弹窗交给 DialogService 自行串行处理
-                _ = ShowUpdateNotificationAsync(e.EngineName);
-            }
         });
+
+        if (!suppress)
+        {
+            // 事件回调里不能 await，这里把弹窗交给 DialogService 自行串行处理
+            _ = ShowUpdateNotificationAsync(e.EngineName);
+        }
     }
 
     private void OnEngineUpdateFailed(object? sender, EngineUpdateEventArgs e)

@@ -29,34 +29,12 @@ public class DialogService
         {
             var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-            var enqueued = dispatcher.TryEnqueue(async () =>
-            {
-                try
-                {
-                    var dialog = factory();
-                    if (dialog == null)
-                    {
-                        tcs.TrySetResult(false);
-                        return;
-                    }
-
-                    // XamlRoot 必须在 UI 线程上、ShowAsync 之前赋值
-                    var mainWindow = MainWindow.Instance;
-                    if (mainWindow?.Content != null)
-                    {
-                        dialog.XamlRoot = mainWindow.Content.XamlRoot;
-                    }
-
-                    await dialog.ShowAsync();
-                    tcs.TrySetResult(true);
-                }
-                catch (Exception ex)
-                {
-                    // 用户取消、窗口关闭、宿主被卸载等情况都不应影响调用方
-                    App.LogCrash("[Dialog] " + ex.GetType().Name + ": " + ex.Message);
-                    tcs.TrySetResult(false);
-                }
-            });
+            // 注意：不能直接传 async lambda 给 TryEnqueue —— DispatcherQueueHandler 是 void 委托，
+            // async lambda 会被编译成 async void，异常逃逸后无人接管。
+            // XamlRoot 变化等情况下 ContentDialog.ShowAsync 会抛 TaskCanceledException，
+            // 在 async void 里会一路冒到 DispatcherQueue 变成未处理异常。
+            // 这里改成同步 lambda 启动一个内部 Task，异常全部由 ShowDialogCoreAsync 收敛。
+            var enqueued = dispatcher.TryEnqueue(() => _ = ShowDialogCoreAsync(factory, tcs));
 
             if (!enqueued)
             {
@@ -68,6 +46,41 @@ public class DialogService
         finally
         {
             _gate.Release();
+        }
+    }
+
+    /// <summary>在 UI 线程上真正创建并显示对话框；所有异常都在此收敛。</summary>
+    private async Task ShowDialogCoreAsync(Func<ContentDialog> factory, TaskCompletionSource<bool> tcs)
+    {
+        try
+        {
+            var dialog = factory();
+            if (dialog == null)
+            {
+                tcs.TrySetResult(false);
+                return;
+            }
+
+            // XamlRoot 必须在 UI 线程上、ShowAsync 之前赋值
+            var mainWindow = MainWindow.Instance;
+            if (mainWindow?.Content != null)
+            {
+                dialog.XamlRoot = mainWindow.Content.XamlRoot;
+            }
+
+            await dialog.ShowAsync();
+            tcs.TrySetResult(true);
+        }
+        catch (TaskCanceledException)
+        {
+            // XamlRoot 变化 / 宿主卸载导致对话框被取消，属于预期内情况，不当作错误
+            tcs.TrySetResult(false);
+        }
+        catch (Exception ex)
+        {
+            // 用户取消、窗口关闭、宿主被卸载等情况都不应影响调用方
+            App.LogCrash("[Dialog] " + ex.GetType().Name + ": " + ex.Message);
+            tcs.TrySetResult(false);
         }
     }
 
