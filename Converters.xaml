@@ -12,5 +12,6 @@
     <local:FileSizeConverter x:Key="FileSizeConverter" />
     <local:ViewCountConverter x:Key="ViewCountConverter" />
     <local:UploadDateConverter x:Key="UploadDateConverter" />
+    <local:UpdateAvailableToVisibilityConverter x:Key="UpdateAvailableToVisibilityConverter" />
 
 </ResourceDictionary>

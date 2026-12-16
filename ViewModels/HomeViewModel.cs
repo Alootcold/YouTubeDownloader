@@ -8,12 +8,13 @@ using YouTubeDownloader.Services;
 
 namespace YouTubeDownloader.ViewModels;
 
-public class HomeViewModel : ViewModelBase
+public class HomeViewModel : ViewModelBase, IDisposable
 {
     private readonly YouTubeService _youTubeService;
     private readonly DownloadEngineService _engineService;
     private readonly SettingsService _settingsService;
     private readonly HistoryService _historyService;
+    private readonly EngineUpdateService _updateService;
     private readonly DispatcherQueue _dispatcherQueue;
 
     private string _videoUrl = string.Empty;
@@ -26,6 +27,10 @@ public class HomeViewModel : ViewModelBase
     private string _downloadSpeed = string.Empty;
     private string _errorMessage = string.Empty;
     private string _selectedQuality = "best";
+    private string _updateNotice = string.Empty;
+    private bool _hasUpdateNotice;
+    private bool _isCheckingUpdate;
+    private EngineUpdateNoticeKind _updateNoticeKind;
     private string _downloadProgressText = "0%";
     private CancellationTokenSource? _cancellationTokenSource;
 
@@ -39,6 +44,19 @@ public class HomeViewModel : ViewModelBase
 
         _youTubeService.DownloadProgress += OnDownloadProgress;
         _youTubeService.DownloadCompleted += OnDownloadCompleted;
+
+        _updateService = EngineUpdateService.Instance;
+        _updateService.UpdateAvailableChanged += OnUpdateAvailableChanged;
+        _updateService.CheckingChanged += OnCheckingChanged;
+
+        // 检查可能早于本页面创建完成，事件不会补发，这里同步已有结果。
+        var last = _updateService.LastResult;
+        if (last is not null)
+        {
+            OnUpdateAvailableChanged(this, last);
+        }
+
+        GoToSettingsCommand = new RelayCommand(GoToSettings);
 
         ParseCommand = new AsyncRelayCommand(ParseVideoAsync);
         DownloadCommand = new AsyncRelayCommand(StartDownloadAsync, () => VideoInfo != null && !IsDownloading);
@@ -131,6 +149,37 @@ public class HomeViewModel : ViewModelBase
         get => _errorMessage;
         set => SetProperty(ref _errorMessage, value);
     }
+
+    /// <summary>首页顶部的更新提示正文。</summary>
+    public string UpdateNotice
+    {
+        get => _updateNotice;
+        set => SetProperty(ref _updateNotice, value);
+    }
+
+    /// <summary>是否正在检测更新。</summary>
+    public bool IsCheckingUpdate
+    {
+        get => _isCheckingUpdate;
+        set => SetProperty(ref _isCheckingUpdate, value);
+    }
+
+    /// <summary>更新提示的状态，决定是否提供"前往更新"。</summary>
+    public EngineUpdateNoticeKind UpdateNoticeKind
+    {
+        get => _updateNoticeKind;
+        set => SetProperty(ref _updateNoticeKind, value);
+    }
+
+    /// <summary>是否显示更新提示条。</summary>
+    public bool HasUpdateNotice
+    {
+        get => _hasUpdateNotice;
+        set => SetProperty(ref _hasUpdateNotice, value);
+    }
+
+    /// <summary>跳转到设置页去更新引擎。</summary>
+    public RelayCommand GoToSettingsCommand { get; }
 
     public string SelectedQuality
     {
@@ -329,6 +378,71 @@ public class HomeViewModel : ViewModelBase
         ErrorMessage = string.Empty;
         AvailableQualities.Clear();
         SelectedQuality = "best";
+    }
+
+    /// <summary>页面离开时解除服务事件订阅，避免旧实例继续响应造成重复弹窗/泄漏。</summary>
+    public void Dispose()
+    {
+        _youTubeService.DownloadProgress -= OnDownloadProgress;
+        _youTubeService.DownloadCompleted -= OnDownloadCompleted;
+        _updateService.UpdateAvailableChanged -= OnUpdateAvailableChanged;
+        _updateService.CheckingChanged -= OnCheckingChanged;
+    }
+
+    /// <summary>
+    /// 版本检查结果变化时刷新首页提示条。
+    /// 每次进应用都会检查，因此这里始终把结果呈现出来：
+    /// 有新版本 → 提示去设置更新；已是最新 → 告知版本号；检查失败 → 说明原因。
+    /// </summary>
+    private void OnUpdateAvailableChanged(object? sender, EngineUpdateCheckResult result)
+    {
+        _dispatcherQueue.TryEnqueue(() =>
+        {
+            if (!result.Success)
+            {
+                // 检查失败属于环境问题（网络不通等），首页不显示任何内容；
+                // 需要查看失败原因时可在设置页点"检查更新"。
+                UpdateNoticeKind = EngineUpdateNoticeKind.Failed;
+                UpdateNotice = string.Empty;
+                HasUpdateNotice = false;
+                return;
+            }
+
+            if (result.HasUpdate)
+            {
+                UpdateNoticeKind = EngineUpdateNoticeKind.UpdateAvailable;
+                UpdateNotice = string.IsNullOrWhiteSpace(result.CurrentVersion)
+                    ? $"yt-dlp 最新版本 {result.LatestVersion}，当前未安装"
+                    : $"yt-dlp 最新版本 {result.LatestVersion}，当前 {result.CurrentVersion}";
+                HasUpdateNotice = true;
+                return;
+            }
+
+            UpdateNoticeKind = EngineUpdateNoticeKind.Latest;
+            UpdateNotice = $"yt-dlp 已是最新版本 ({result.CurrentVersion ?? result.LatestVersion})";
+            HasUpdateNotice = true;
+        });
+    }
+
+    /// <summary>检查进行中时显示一行轻量提示。</summary>
+    private void OnCheckingChanged(object? sender, bool isChecking)
+    {
+        _dispatcherQueue.TryEnqueue(() =>
+        {
+            IsCheckingUpdate = isChecking;
+
+            if (isChecking)
+            {
+                UpdateNotice = "正在检测 yt-dlp 更新…";
+                HasUpdateNotice = true;
+            }
+        });
+    }
+
+    /// <summary>跳到设置页，让用户直接更新 yt-dlp。</summary>
+    private void GoToSettings()
+    {
+        MainWindow.Instance?.NavigateToSettings();
     }
 
     private void OnDownloadProgress(object? sender, DownloadProgressEventArgs e)

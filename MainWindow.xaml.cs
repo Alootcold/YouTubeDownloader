@@ -12,6 +12,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using WinRT.Interop;
+using YouTubeDownloader.Services;
 
 namespace YouTubeDownloader;
 
@@ -67,6 +68,10 @@ public sealed partial class MainWindow : Window
         RootNav.IsPaneOpen = false;
         _navReady = true;
         RootNav.SelectedItem = NavHome;
+
+        // 首页已就绪后再检查引擎更新：
+        // 此时首页的 ViewModel 已订阅状态变化，"正在检测…"提示才能显示出来。
+        _ = CheckEngineUpdateAsync();
 
         SetupNavIconAnimations();
     }
@@ -246,6 +251,30 @@ public sealed partial class MainWindow : Window
             return;
 
         NavigateTo(tag);
+    }
+
+    /// <summary>检查引擎更新，结果会同步到设置页与首页提示条。</summary>
+    private static async Task CheckEngineUpdateAsync()
+    {
+        try
+        {
+            // 每次启动都真正检查一次，不受节流限制
+            EngineUpdateService.Instance.ForceNextCheck();
+            await EngineUpdateService.Instance.CheckYtDlpAsync();
+        }
+        catch (Exception ex)
+        {
+            App.LogCrash("[UpdateCheck] " + ex.Message);
+        }
+    }
+
+    /// <summary>切换到设置页（首页的更新提示用）。</summary>
+    public void NavigateToSettings()
+    {
+        if (!_navReady)
+            return;
+
+        RootNav.SelectedItem = NavSettings;
     }
 
     private void NavigateTo(string tag)

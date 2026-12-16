@@ -9,6 +9,22 @@ public enum EngineType
     Deno
 }
 
+/// <summary>yt-dlp 更新检查的展示状态。</summary>
+public enum EngineUpdateNoticeKind
+{
+    /// <summary>尚未检查。</summary>
+    None,
+
+    /// <summary>已是最新版本。</summary>
+    Latest,
+
+    /// <summary>有新版本可用。</summary>
+    UpdateAvailable,
+
+    /// <summary>检查失败。</summary>
+    Failed
+}
+
 public class EngineInfo
 {
     [JsonPropertyName("type")]

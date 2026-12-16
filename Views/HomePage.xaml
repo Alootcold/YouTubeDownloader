@@ -11,12 +11,26 @@
                   HorizontalContentAlignment="Stretch">
         <StackPanel Margin="36,28,36,32" Spacing="20" HorizontalAlignment="Stretch">
 
-            <!-- 标题 -->
-            <StackPanel Spacing="4">
-                <TextBlock Text="下载视频" Style="{StaticResource PageTitleStyle}" />
-                <TextBlock Text="粘贴 YouTube 链接，解析后选择画质保存到本地"
-                           Style="{StaticResource PageSubtitleStyle}" />
-            </StackPanel>
+            <!-- 标题 + 右侧引擎更新提示（轻量灰字，不占用下载区域） -->
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Spacing="4">
+                    <TextBlock Text="下载视频" Style="{StaticResource PageTitleStyle}" />
+                    <TextBlock Text="粘贴 YouTube 链接，解析后选择画质保存到本地"
+                               Style="{StaticResource PageSubtitleStyle}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"
+                            VerticalAlignment="Center">
+                    <TextBlock Text="{Binding UpdateNotice}" Style="{StaticResource CaptionStyle}"
+                               VerticalAlignment="Center"
+                               Visibility="{Binding HasUpdateNotice, Converter={StaticResource BoolToVisibilityConverter}}" />
+                    <HyperlinkButton Content="前往更新" Command="{Binding GoToSettingsCommand}"
+                                     Visibility="{Binding UpdateNoticeKind, Converter={StaticResource UpdateAvailableToVisibilityConverter}}" />
+                </StackPanel>
+            </Grid>
 
             <!-- 链接输入 -->
             <Border Style="{StaticResource PanelStyle}">

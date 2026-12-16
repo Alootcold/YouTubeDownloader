@@ -9,5 +9,7 @@ public sealed partial class SettingsPage : Page
     {
         this.InitializeComponent();
         this.DataContext = new SettingsViewModel();
+
+        Unloaded += (_, _) => (DataContext as IDisposable)?.Dispose();
     }
 }

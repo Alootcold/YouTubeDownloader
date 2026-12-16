@@ -142,6 +142,11 @@
                                 Command="{Binding UpdateAllCommand}" HorizontalAlignment="Right" />
                     </Grid>
 
+                    <!-- 检查更新状态提示 -->
+                    <TextBlock Text="{Binding UpdateStatusText}" Style="{StaticResource CaptionStyle}"
+                               Margin="0,4,0,0"
+                               Visibility="{Binding UpdateStatusText, Converter={StaticResource StringToVisibilityConverter}}" />
+
                     <Border Style="{StaticResource PanelStyle}">
                         <StackPanel Spacing="14">
                             <Grid ColumnSpacing="16">
@@ -162,9 +167,12 @@
                                     <ProgressBar Style="{StaticResource AppProgressBarStyle}" Width="80"
                                                  Value="{Binding YtDlpProgress}" Maximum="100" VerticalAlignment="Center"
                                                  Visibility="{Binding IsUpdatingYtDlp, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                    <Button Content="检查更新" Style="{StaticResource SecondaryButtonStyle}"
+                                            Command="{Binding CheckUpdateCommand}"
+                                            IsEnabled="{Binding IsCheckingUpdate, Converter={StaticResource InverseBoolConverter}}" />
                                     <Button Content="更新" Style="{StaticResource SecondaryButtonStyle}"
                                             Command="{Binding UpdateYtDlpCommand}"
-                                            IsEnabled="{Binding IsUpdatingYtDlp, Converter={StaticResource InverseBoolConverter}}" />
+                                            IsEnabled="{Binding CanUpdateYtDlp}" />
                                 </StackPanel>
                             </Grid>
 

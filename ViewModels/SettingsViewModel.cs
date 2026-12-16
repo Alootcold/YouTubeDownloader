@@ -5,12 +5,13 @@ using YouTubeDownloader.Services;
 
 namespace YouTubeDownloader.ViewModels;
 
-public class SettingsViewModel : ViewModelBase
+public class SettingsViewModel : ViewModelBase, IDisposable
 {
     private readonly DownloadEngineService _engineService;
     private readonly SettingsService _settingsService;
     private readonly DialogService _dialogService;
     private readonly DispatcherQueue _dispatcherQueue;
+    private readonly EngineUpdateService _updateService;
 
     /// <summary>批量更新时抑制逐个引擎的弹窗，改为结束时统一提示。</summary>
     private bool _suppressUpdateDialog;
@@ -33,6 +34,10 @@ public class SettingsViewModel : ViewModelBase
     private int _ffmpegProgress;
     private int _denoProgress;
     private string _statusMessage = string.Empty;
+    private bool _isCheckingUpdate;
+    private bool _hasCheckedUpdate;
+    private bool _isUpdateAvailable;
+    private string _latestVersion = string.Empty;
 
     public SettingsViewModel()
     {
@@ -51,6 +56,14 @@ public class SettingsViewModel : ViewModelBase
         UpdateFfmpegCommand = new AsyncRelayCommand(() => UpdateEngineAsync(EngineType.Ffmpeg));
         UpdateDenoCommand = new AsyncRelayCommand(() => UpdateEngineAsync(EngineType.Deno));
         UpdateAllCommand = new AsyncRelayCommand(UpdateAllEnginesAsync);
+        CheckUpdateCommand = new AsyncRelayCommand(CheckUpdateAsync);
+
+        _updateService = EngineUpdateService.Instance;
+        _updateService.UpdateAvailableChanged += OnUpdateAvailableChanged;
+
+        // 检查可能早于本页面创建完成（应用启动时就会检查），
+        // 事件不会补发，这里把服务已有的状态同步过来。
+        SyncUpdateState();
 
         _ = LoadSettingsAsync();
     }
@@ -82,7 +95,13 @@ public class SettingsViewModel : ViewModelBase
     public string YtDlpVersion
     {
         get => _ytDlpVersion;
-        set => SetProperty(ref _ytDlpVersion, value);
+        set
+        {
+            if (SetProperty(ref _ytDlpVersion, value))
+            {
+                OnPropertyChanged(nameof(UpdateStatusText));
+            }
+        }
     }
 
     public string FfmpegVersion
@@ -115,10 +134,95 @@ public class SettingsViewModel : ViewModelBase
         set => SetProperty(ref _isDenoInstalled, value);
     }
 
+    /// <summary>是否正在检查更新。</summary>
+    public bool IsCheckingUpdate
+    {
+        get => _isCheckingUpdate;
+        set
+        {
+            if (SetProperty(ref _isCheckingUpdate, value))
+            {
+                OnPropertyChanged(nameof(UpdateStatusText));
+            }
+        }
+    }
+
+    /// <summary>是否已执行过一次检查（用于决定"更新"按钮是否置灰）。</summary>
+    public bool HasCheckedUpdate
+    {
+        get => _hasCheckedUpdate;
+        set
+        {
+            if (SetProperty(ref _hasCheckedUpdate, value))
+            {
+                OnPropertyChanged(nameof(CanUpdateYtDlp));
+                OnPropertyChanged(nameof(UpdateStatusText));
+            }
+        }
+    }
+
+    /// <summary>是否存在可用更新。</summary>
+    public bool IsUpdateAvailable
+    {
+        get => _isUpdateAvailable;
+        set
+        {
+            if (SetProperty(ref _isUpdateAvailable, value))
+            {
+                OnPropertyChanged(nameof(CanUpdateYtDlp));
+                OnPropertyChanged(nameof(UpdateStatusText));
+            }
+        }
+    }
+
+    /// <summary>检测到的最新版本号。</summary>
+    public string LatestVersion
+    {
+        get => _latestVersion;
+        set
+        {
+            if (SetProperty(ref _latestVersion, value))
+            {
+                OnPropertyChanged(nameof(UpdateStatusText));
+            }
+        }
+    }
+
+    /// <summary>
+    /// "更新"按钮是否可点击：
+    /// 尚未检查 → 可点；已是最新版本 → 置灰；检测到新版本 → 可点。
+    /// </summary>
+    public bool CanUpdateYtDlp => !IsUpdatingYtDlp && (!HasCheckedUpdate || IsUpdateAvailable);
+
+    /// <summary>检查结果提示文案，显示在引擎区。</summary>
+    public string UpdateStatusText
+    {
+        get
+        {
+            if (IsCheckingUpdate)
+                return "正在检查 yt-dlp 更新…";
+
+            if (!HasCheckedUpdate)
+                return string.Empty;
+
+            if (IsUpdateAvailable)
+                return $"发现新版本 {LatestVersion}，点击“更新”获取";
+
+            return $"当前已是最新版本 ({YtDlpVersion})";
+        }
+    }
+
     public bool IsUpdatingYtDlp
     {
         get => _isUpdatingYtDlp;
-        set => SetProperty(ref _isUpdatingYtDlp, value);
+        set
+        {
+            if (SetProperty(ref _isUpdatingYtDlp, value))
+            {
+                OnPropertyChanged(nameof(CanUpdateYtDlp));
+                OnPropertyChanged(nameof(UpdateStatusText));
+            }
+        }
     }
 
     public bool IsUpdatingFfmpeg
@@ -163,6 +267,7 @@ public class SettingsViewModel : ViewModelBase
     public AsyncRelayCommand UpdateFfmpegCommand { get; }
     public AsyncRelayCommand UpdateDenoCommand { get; }
     public AsyncRelayCommand UpdateAllCommand { get; }
+    public AsyncRelayCommand CheckUpdateCommand { get; }
 
     /// <summary>
     /// 重新读取设置与引擎版本。
@@ -201,6 +306,9 @@ public class SettingsViewModel : ViewModelBase
                 YtDlpVersion = ytDlpInstalled ? (ytDlpVer ?? "未知版本") : "未安装";
                 FfmpegVersion = ffmpegInstalled ? (ffmpegVer ?? "未知版本") : "未安装";
                 DenoVersion = denoInstalled ? (denoVer ?? "未知版本") : "未安装";
+
+                OnPropertyChanged(nameof(CanUpdateYtDlp));
+                OnPropertyChanged(nameof(UpdateStatusText));
             });
         }
         catch (Exception ex)
@@ -382,11 +490,102 @@ public class SettingsViewModel : ViewModelBase
             _ = LoadSettingsAsync();
         });
 
+        // 更新完成后重读本地版本，"已是最新"状态与首页提示同步刷新
+        _ = _updateService.RefreshLocalStateAsync();
+
         if (!suppress)
         {
             // 事件回调里不能 await，这里把弹窗交给 DialogService 自行串行处理
             _ = ShowUpdateNotificationAsync(e.EngineName);
         }
+    }
+
+    /// <summary>页面离开时解除服务事件订阅，避免旧实例继续响应造成重复弹窗/泄漏。</summary>
+    public void Dispose()
+    {
+        _engineService.EngineUpdateStarted -= OnEngineUpdateStarted;
+        _engineService.EngineUpdateCompleted -= OnEngineUpdateCompleted;
+        _engineService.EngineUpdateFailed -= OnEngineUpdateFailed;
+        _updateService.UpdateAvailableChanged -= OnUpdateAvailableChanged;
+    }
+
+    /// <summary>手动检查 yt-dlp 是否有新版本，结果以弹窗提示。</summary>
+    private async Task CheckUpdateAsync()
+    {
+        if (IsCheckingUpdate)
+            return;
+
+        IsCheckingUpdate = true;
+        OnPropertyChanged(nameof(UpdateStatusText));
+
+        try
+        {
+            // 手动点击"检查更新"必须真正发起请求，不受节流限制
+            _updateService.ForceNextCheck();
+            var result = await _updateService.CheckYtDlpAsync();
+
+            if (!result.Success)
+            {
+                await _dialogService.ShowInfoAsync(
+                    "检查更新失败",
+                    result.ErrorMessage ?? "无法获取 yt-dlp 最新版本信息，请检查网络连接。",
+                    "确定",
+                    _dispatcherQueue);
+                return;
+            }
+
+            if (result.HasUpdate)
+            {
+                await _dialogService.ShowInfoAsync(
+                    "发现新版本",
+                    $"检测到 yt-dlp 最新版本 {result.LatestVersion}" +
+                    (string.IsNullOrWhiteSpace(result.CurrentVersion)
+                        ? "，当前尚未安装 yt-dlp。"
+                        : $"，当前版本为 {result.CurrentVersion}。") +
+                    "\n请在下方点击“更新”完成升级。",
+                    "确定",
+                    _dispatcherQueue);
+            }
+            else
+            {
+                await _dialogService.ShowInfoAsync(
+                    "无需更新",
+                    $"当前 yt-dlp 已是最新版本 ({result.CurrentVersion ?? result.LatestVersion})。",
+                    "确定",
+                    _dispatcherQueue);
+            }
+        }
+        finally
+        {
+            IsCheckingUpdate = false;
+            OnPropertyChanged(nameof(UpdateStatusText));
+        }
+    }
+
+    /// <summary>把引擎更新服务当前已有的状态同步到本地属性。</summary>
+    private void SyncUpdateState()
+    {
+        var last = _updateService.LastResult;
+        HasCheckedUpdate = last is { Success: true };
+        IsUpdateAvailable = _updateService.HasUpdate;
+        LatestVersion = _updateService.LatestVersion ?? string.Empty;
+
+        OnPropertyChanged(nameof(CanUpdateYtDlp));
+        OnPropertyChanged(nameof(UpdateStatusText));
+    }
+
+    /// <summary>版本检查状态变化时刷新按钮可用性与提示文案。</summary>
+    private void OnUpdateAvailableChanged(object? sender, EngineUpdateCheckResult result)
+    {
+        _dispatcherQueue.TryEnqueue(() =>
+        {
+            HasCheckedUpdate = result.Success;
+            IsUpdateAvailable = result.HasUpdate;
+            LatestVersion = result.LatestVersion ?? string.Empty;
+
+            OnPropertyChanged(nameof(CanUpdateYtDlp));
+            OnPropertyChanged(nameof(UpdateStatusText));
+        });
     }
 
     private void OnEngineUpdateFailed(object? sender, EngineUpdateEventArgs e)
