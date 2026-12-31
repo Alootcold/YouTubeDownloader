@@ -15,6 +15,7 @@ public class YouTubeService
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, RunningTask> _runningTasks = new();
 
     private readonly DownloadEngineService _engineService;
+    private readonly CookieService _cookieService;
 
     public event EventHandler<DownloadProgressEventArgs>? DownloadProgress;
     public event EventHandler<DownloadCompletedEventArgs>? DownloadCompleted;
@@ -22,6 +23,25 @@ public class YouTubeService
     private YouTubeService()
     {
         _engineService = DownloadEngineService.Instance;
+        _cookieService = CookieService.Instance;
+    }
+
+    /// <summary>
+    /// 生成 yt-dlp 的公共参数：JS 运行时 + 登录 Cookies。
+    ///
+    /// JS 运行时：yt-dlp 需要它来解 YouTube 的签名挑战（n 参数）。应用内置了 deno，
+    /// 但它不在系统 PATH 上，yt-dlp 自己找不到，必须用 --js-runtimes 明确指出路径。
+    /// 缺了这一步，yt-dlp 会退回无 JS 运行时的降级路径，YouTube 侧随即返回
+    /// "Sign in to confirm you're not a bot" 的校验页，解析与下载都会失败。
+    ///
+    /// 登录 Cookies：用户导入后一并带上；未导入时不传该参数，走匿名解析。
+    /// </summary>
+    private string BuildCommonArgs()
+    {
+        var denoPath = _engineService.GetEnginePath(EngineType.Deno);
+        string jsArg = File.Exists(denoPath) ? $"--js-runtimes \"deno:{denoPath}\" " : string.Empty;
+
+        return jsArg + _cookieService.GetCookiesArg();
     }
 
     public async Task<VideoInfo?> GetVideoInfoAsync(string url, CancellationToken cancellationToken = default)
@@ -39,7 +59,7 @@ public class YouTubeService
             var psi = new ProcessStartInfo
             {
                 FileName = ytDlpPath,
-                Arguments = $"--dump-json --no-playlist \"{normalizedUrl}\"",
+                Arguments = $"{BuildCommonArgs()}--dump-json --no-playlist \"{normalizedUrl}\"",
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
@@ -69,7 +89,8 @@ public class YouTubeService
             bool completed;
             try
             {
-                completed = await Task.Run(() => process.WaitForExit(30000), cancellationToken);
+                // 启用 deno 后，yt-dlp 还要跑一次 JS 签名挑战，耗时比原来长，留足余量
+                completed = await Task.Run(() => process.WaitForExit(60000), cancellationToken);
             }
             catch (OperationCanceledException)
             {
@@ -248,7 +269,7 @@ public class YouTubeService
             qualityArg = $"bestvideo[height<={maxHeight}]+bestaudio[ext=m4a]";
         }
 
-        var args = $"-f \"{qualityArg}\" --output \"{outputDir}\\%(title)s.%(ext)s\" --merge-output-format mp4 --ffmpeg-location \"{ffmpegPath}\" --no-playlist \"{task.VideoUrl}\"";
+        var args = $"{BuildCommonArgs()}-f \"{qualityArg}\" --output \"{outputDir}\\%(title)s.%(ext)s\" --merge-output-format mp4 --ffmpeg-location \"{ffmpegPath}\" --no-playlist \"{task.VideoUrl}\"";
 
         var psi = new ProcessStartInfo
         {

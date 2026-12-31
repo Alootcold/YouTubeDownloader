@@ -8,13 +8,15 @@
 
   <Identity
     Name="Alootcold.YouTube"
-    Publisher="CN=Alootcold"
+    Publisher="CN=Lenovo"
     Version="2.1.0.0" />
 
   <mp:PhoneIdentity PhoneProductId="26df9b61-58c9-463e-9dc4-502406817dd1" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
   <Properties>
-    <DisplayName>VideoKeep</DisplayName>
+    <!-- 商店列表标题：必须与 Partner Center 已预留的显示名完全一致，否则包在入口被拒。
+         设备上的应用名由 uap:VisualElements/DisplayName 决定，仍为 VideoKeep。 -->
+    <DisplayName>YouTube视频下载器</DisplayName>
     <PublisherDisplayName>Alootcold</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>

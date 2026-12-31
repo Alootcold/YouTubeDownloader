@@ -97,4 +97,14 @@ public class AsyncRelayCommand : ICommand
             _canExecuteChanged?.Invoke(this, EventArgs.Empty);
         }
     }
+
+    /// <summary>
+    /// 主动通知 UI 重新求值 CanExecute。
+    /// 按钮绑定命令后，其可用状态取自 CanExecute，而 WinUI 只在该事件触发时才会重新求值；
+    /// 命令所依赖的视图模型状态一旦变化就必须调用本方法，否则按钮会停在旧的启用/禁用态。
+    /// </summary>
+    public void RaiseCanExecuteChanged()
+    {
+        _canExecuteChanged?.Invoke(this, EventArgs.Empty);
+    }
 }

@@ -97,6 +97,7 @@ public class ToolsViewModel : ViewModelBase
             if (SetProperty(ref _isConverting, value))
             {
                 OnPropertyChanged(nameof(CanConvert));
+                RefreshCommandStates();
             }
         }
     }
@@ -129,6 +130,7 @@ public class ToolsViewModel : ViewModelBase
             if (SetProperty(ref _isRunningScript, value))
             {
                 OnPropertyChanged(nameof(CanRunScript));
+                RefreshCommandStates();
             }
         }
     }
@@ -162,6 +164,16 @@ public class ToolsViewModel : ViewModelBase
     public RelayCommand CancelCommand { get; }
     public RelayCommand OpenOutputFolderCommand { get; }
     public RelayCommand ClearLogCommand { get; }
+
+    /// <summary>
+    /// 「取消」的可用状态取自 Command.CanExecute，而 WinUI 只在 CanExecuteChanged 触发时
+    /// 才会重新求值。CancelCommand 是 RelayCommand，永远不会被自己执行，也就永远不会
+    /// 自动刷新，所以必须在转换/脚本状态变化时主动通知，否则它会一直停在初始的禁用态。
+    /// </summary>
+    private void RefreshCommandStates()
+    {
+        CancelCommand.RaiseCanExecuteChanged();
+    }
 
     private async Task PickProbeFileAsync()
     {

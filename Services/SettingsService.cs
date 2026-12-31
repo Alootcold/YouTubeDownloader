@@ -12,15 +12,19 @@ public class SettingsService
     private readonly string _settingsFile;
     private AppSettings _settings = new();
 
+    /// <summary>应用数据目录：设置文件与登录 Cookies 都存放在此。</summary>
+    public static string AppDataFolder { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "YouTubeDownloader");
+
     public event EventHandler<AppSettings>? SettingsChanged;
 
     private SettingsService()
     {
-        var appDataPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YouTubeDownloader");
-        if (!Directory.Exists(appDataPath))
-            Directory.CreateDirectory(appDataPath);
+        if (!Directory.Exists(AppDataFolder))
+            Directory.CreateDirectory(AppDataFolder);
 
-        _settingsFile = Path.Combine(appDataPath, "settings.json");
+        _settingsFile = Path.Combine(AppDataFolder, "settings.json");
         LoadSettings();
     }
 

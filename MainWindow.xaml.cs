@@ -5,7 +5,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Navigation;
 using System;
 using System.Collections.Generic;
@@ -301,19 +300,62 @@ public sealed partial class MainWindow : Window
         if (ContentFrame.Content is not UIElement content)
             return;
 
-        DoubleAnimation animation = new DoubleAnimation
+        FadeIn(content);
+    }
+
+    /// <summary>页面淡入的计时器：保留强引用，避免动画中途被 GC 回收。</summary>
+    private DispatcherQueueTimer? _pageFadeTimer;
+
+    /// <summary>
+    /// 页面切换淡入：180ms，cubic-bezier(0.2, 0, 0, 1) 的视觉等价（ease-out cubic）。
+    ///
+    /// 刻意不使用 Storyboard/DoubleAnimation —— 那类 native 动画对象一旦失去强引用被
+    /// GC 回收，底层动画管理器仍持有它就会在 Microsoft.UI.Xaml.dll 内触发访问冲突
+    /// （0xc0000005）。侧栏图标动画早就因此换成了 DispatcherQueueTimer，这里保持一致：
+    /// 纯托管、无 native 动画对象。
+    /// </summary>
+    private void FadeIn(UIElement content)
+    {
+        const int durationMs = 180;
+
+        var queue = DispatcherQueue.GetForCurrentThread();
+        if (queue == null)
         {
-            From = 0,
-            To = 1,
-            Duration = new Duration(TimeSpan.FromMilliseconds(180)),
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        };
+            content.Opacity = 1;
+            return;
+        }
 
-        Storyboard.SetTarget(animation, content);
-        Storyboard.SetTargetProperty(animation, "Opacity");
+        // 上一次淡入还没结束就又导航了：先停掉，避免两个计时器同时写 Opacity
+        _pageFadeTimer?.Stop();
 
-        Storyboard storyboard = new Storyboard();
-        storyboard.Children.Add(animation);
-        storyboard.Begin();
+        var timer = queue.CreateTimer();
+        timer.Interval = TimeSpan.FromMilliseconds(16);
+        _pageFadeTimer = timer;
+
+        long start = Environment.TickCount64;
+        content.Opacity = 0;
+
+        void OnTick(object? sender, object args)
+        {
+            double elapsed = Environment.TickCount64 - start;
+            double p = Math.Clamp(elapsed / (double)durationMs, 0, 1);
+
+            content.Opacity = 1 - Math.Pow(1 - p, 3);
+
+            if (p >= 1)
+            {
+                timer.Stop();
+                timer.Tick -= OnTick;
+                content.Opacity = 1;
+
+                if (ReferenceEquals(_pageFadeTimer, timer))
+                {
+                    _pageFadeTimer = null;
+                }
+            }
+        }
+
+        timer.Tick += OnTick;
+        timer.Start();
     }
 }

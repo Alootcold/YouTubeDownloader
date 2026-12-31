@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
+using Microsoft.UI.Dispatching;
 
 namespace YouTubeDownloader.Models;
 
@@ -16,6 +17,15 @@ public enum DownloadStatus
 
 public class DownloadTask : INotifyPropertyChanged
 {
+    /// <summary>
+    /// 下载进度由 yt-dlp 的后台线程推送，而这个任务对象会被下载列表页直接绑定。
+    /// 属性变更通知必须回到 UI 线程再发出去：跨线程触发绑定更新会抛
+    /// COMException（No such interface supported），持续刷屏后还会让
+    /// Microsoft.UI.Xaml.dll 触发访问冲突（0xc0000005）而崩溃。
+    /// 任务在 UI 线程创建，这里捕获的就是 UI 线程的调度队列。
+    /// </summary>
+    private readonly DispatcherQueue? _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
+
     [JsonPropertyName("id")]
     public string Id { get; set; } = Guid.NewGuid().ToString();
 
@@ -101,7 +111,23 @@ public class DownloadTask : INotifyPropertyChanged
 
     protected void OnPropertyChanged([CallerMemberName] string? propertyName = null)
     {
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+        var handler = PropertyChanged;
+        if (handler == null)
+            return;
+
+        var args = new PropertyChangedEventArgs(propertyName);
+
+        // 后台线程（yt-dlp 的输出回调）改属性时，通知必须回到 UI 线程再发。
+        // 直接在后台线程发，WinUI 的绑定会跨线程更新 TextBlock / ProgressBar，
+        // 抛 COMException（No such interface supported），持续刷屏后
+        // Microsoft.UI.Xaml.dll 会访问冲突崩溃。
+        if (_dispatcherQueue is { HasThreadAccess: false })
+        {
+            _dispatcherQueue.TryEnqueue(() => handler.Invoke(this, args));
+            return;
+        }
+
+        handler.Invoke(this, args);
     }
 
     protected bool SetProperty<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)

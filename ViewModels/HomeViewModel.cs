@@ -85,6 +85,7 @@ public class HomeViewModel : ViewModelBase, IDisposable
             {
                 OnPropertyChanged(nameof(HasVideoInfo));
                 OnPropertyChanged(nameof(CanDownload));
+                RefreshCommandStates();
             }
         }
     }
@@ -98,7 +99,15 @@ public class HomeViewModel : ViewModelBase, IDisposable
     public bool IsLoading
     {
         get => _isLoading;
-        set => SetProperty(ref _isLoading, value);
+        set
+        {
+            if (SetProperty(ref _isLoading, value))
+            {
+                OnPropertyChanged(nameof(CanParse));
+                OnPropertyChanged(nameof(CanDownload));
+                RefreshCommandStates();
+            }
+        }
     }
 
     public bool IsDownloading
@@ -110,6 +119,7 @@ public class HomeViewModel : ViewModelBase, IDisposable
             {
                 OnPropertyChanged(nameof(CanParse));
                 OnPropertyChanged(nameof(CanDownload));
+                RefreshCommandStates();
             }
         }
     }
@@ -378,6 +388,17 @@ public class HomeViewModel : ViewModelBase, IDisposable
         ErrorMessage = string.Empty;
         AvailableQualities.Clear();
         SelectedQuality = "best";
+    }
+
+    /// <summary>
+    /// 「下载」「取消」的可用状态取自 Command.CanExecute，而 WinUI 只在 CanExecuteChanged
+    /// 触发时才会重新求值。解析成功、开始/结束下载后必须主动通知，否则这两个按钮会一直
+    /// 停在初始的禁用态：下载按钮初始为灰，解析成功后也不会变亮。
+    /// </summary>
+    private void RefreshCommandStates()
+    {
+        DownloadCommand.RaiseCanExecuteChanged();
+        CancelCommand.RaiseCanExecuteChanged();
     }
 
     /// <summary>页面离开时解除服务事件订阅，避免旧实例继续响应造成重复弹窗/泄漏。</summary>

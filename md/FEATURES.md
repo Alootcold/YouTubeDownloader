@@ -4,6 +4,10 @@
 - Download videos from YouTube with just a URL
 - Support for standard and short URLs (youtu.be)
 
+### Sign in with Cookies
+- Import a cookies.txt exported from your browser to reach content that needs a signed-in session
+- Parsing and downloading pick it up automatically; the file stays on your device
+
 ### Quality Options
 - Multiple quality choices: 360p, 480p, 720p, 1080p
 - Auto-select best available quality

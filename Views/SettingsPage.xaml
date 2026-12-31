@@ -135,6 +135,54 @@
                              Message="视频下载完成后会自动收录到「媒体库」，可一键打开文件或定位到所在目录。"
                              IsOpen="True" IsClosable="False" />
 
+                    <!-- 登录 Cookies -->
+                    <Border x:Name="SectionCookies" Style="{StaticResource PanelStyle}">
+                        <StackPanel Spacing="14">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <Border Width="36" Height="36" CornerRadius="10"
+                                        Background="{ThemeResource AccentFillColorDefaultBrush}">
+                                    <FontIcon Glyph="&#xE72E;" FontSize="18"
+                                              Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="登录 Cookies" Style="{StaticResource SectionTitleStyle}" />
+                                    <TextBlock Text="导入浏览器导出的 cookies.txt，解析与下载时自动带上登录状态" Style="{StaticResource CaptionStyle}" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <Rectangle Style="{StaticResource DividerStyle}" />
+
+                            <Grid ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                    <Grid Width="12" Height="12">
+                                        <Ellipse Style="{StaticResource StatusDotStyle}"
+                                                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                 Fill="{ThemeResource SystemFillColorSuccessBrush}"
+                                                 Visibility="{Binding HasCookies, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                        <Ellipse Style="{StaticResource StatusDotStyle}"
+                                                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                 Fill="{ThemeResource TextFillColorTertiaryBrush}"
+                                                 Visibility="{Binding HasCookies, Converter={StaticResource InverseBoolToVisibilityConverter}}" />
+                                    </Grid>
+                                    <TextBlock Text="{Binding CookieStatusText}" Style="{StaticResource BodyStyle}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                                    <Button Content="导入" Style="{StaticResource SecondaryButtonStyle}"
+                                            Command="{Binding ImportCookiesCommand}" />
+                                    <Button Content="清除" Style="{StaticResource DangerButtonStyle}"
+                                            Command="{Binding ClearCookiesCommand}"
+                                            IsEnabled="{Binding HasCookies}" />
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
                     <!-- 引擎状态 -->
                     <Grid x:Name="SectionEngine" Margin="0,10,0,0">
                         <TextBlock Text="内置引擎" Style="{StaticResource SectionTitleStyle}" VerticalAlignment="Center" />

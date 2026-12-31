@@ -3,3 +3,10 @@ bin/
 obj/
 *.user
 *.png.ui
+
+# 打包产物：每次构建都会重新生成，不进仓库
+AppPackages/
+BundleArtifacts/
+
+# 签名密钥：绝不入库
+*.pfx

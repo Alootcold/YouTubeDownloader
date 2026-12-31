@@ -12,6 +12,7 @@ public class SettingsViewModel : ViewModelBase, IDisposable
     private readonly DialogService _dialogService;
     private readonly DispatcherQueue _dispatcherQueue;
     private readonly EngineUpdateService _updateService;
+    private readonly CookieService _cookieService;
 
     /// <summary>批量更新时抑制逐个引擎的弹窗，改为结束时统一提示。</summary>
     private bool _suppressUpdateDialog;
@@ -38,6 +39,7 @@ public class SettingsViewModel : ViewModelBase, IDisposable
     private bool _hasCheckedUpdate;
     private bool _isUpdateAvailable;
     private string _latestVersion = string.Empty;
+    private bool _hasCookies;
 
     public SettingsViewModel()
     {
@@ -45,6 +47,7 @@ public class SettingsViewModel : ViewModelBase, IDisposable
         _settingsService = SettingsService.Instance;
         _dialogService = DialogService.Instance;
         _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
+        _cookieService = CookieService.Instance;
 
         _engineService.EngineUpdateStarted += OnEngineUpdateStarted;
         _engineService.EngineUpdateCompleted += OnEngineUpdateCompleted;
@@ -57,6 +60,8 @@ public class SettingsViewModel : ViewModelBase, IDisposable
         UpdateDenoCommand = new AsyncRelayCommand(() => UpdateEngineAsync(EngineType.Deno));
         UpdateAllCommand = new AsyncRelayCommand(UpdateAllEnginesAsync);
         CheckUpdateCommand = new AsyncRelayCommand(CheckUpdateAsync);
+        ImportCookiesCommand = new AsyncRelayCommand(ImportCookiesAsync);
+        ClearCookiesCommand = new AsyncRelayCommand(ClearCookiesAsync);
 
         _updateService = EngineUpdateService.Instance;
         _updateService.UpdateAvailableChanged += OnUpdateAvailableChanged;
@@ -64,6 +69,8 @@ public class SettingsViewModel : ViewModelBase, IDisposable
         // 检查可能早于本页面创建完成（应用启动时就会检查），
         // 事件不会补发，这里把服务已有的状态同步过来。
         SyncUpdateState();
+
+        RefreshCookieState();
 
         _ = LoadSettingsAsync();
     }
@@ -261,6 +268,36 @@ public class SettingsViewModel : ViewModelBase, IDisposable
         set => SetProperty(ref _statusMessage, value);
     }
 
+    /// <summary>是否已导入登录 Cookies。</summary>
+    public bool HasCookies
+    {
+        get => _hasCookies;
+        private set
+        {
+            if (SetProperty(ref _hasCookies, value))
+            {
+                OnPropertyChanged(nameof(CookieStatusText));
+            }
+        }
+    }
+
+    /// <summary>登录 Cookies 的状态说明。</summary>
+    public string CookieStatusText
+    {
+        get
+        {
+            if (!HasCookies)
+                return "未导入 Cookies";
+
+            var importedAt = _cookieService.CookieImportedAt;
+            string time = importedAt.HasValue ? importedAt.Value.ToString("yyyy-MM-dd HH:mm") : string.Empty;
+
+            return string.IsNullOrEmpty(time)
+                ? $"已导入 {_cookieService.CookieCount} 个 Cookie"
+                : $"已导入 {_cookieService.CookieCount} 个 Cookie · {time}";
+        }
+    }
+
     public RelayCommand BrowseCommand { get; }
     public RelayCommand BrowseConvertCommand { get; }
     public AsyncRelayCommand UpdateYtDlpCommand { get; }
@@ -268,6 +305,8 @@ public class SettingsViewModel : ViewModelBase, IDisposable
     public AsyncRelayCommand UpdateDenoCommand { get; }
     public AsyncRelayCommand UpdateAllCommand { get; }
     public AsyncRelayCommand CheckUpdateCommand { get; }
+    public AsyncRelayCommand ImportCookiesCommand { get; }
+    public AsyncRelayCommand ClearCookiesCommand { get; }
 
     /// <summary>
     /// 重新读取设置与引擎版本。
@@ -374,6 +413,84 @@ public class SettingsViewModel : ViewModelBase, IDisposable
         {
             System.Diagnostics.Debug.WriteLine($"[SettingsViewModel] BrowseConvert 错误: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// 导入登录 Cookies 文件。
+    /// yt-dlp 只认 Netscape 格式的 cookies.txt，格式不符时由 CookieService 直接判失败。
+    /// </summary>
+    private async Task ImportCookiesAsync()
+    {
+        try
+        {
+            var picker = new Windows.Storage.Pickers.FileOpenPicker();
+            picker.SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.Downloads;
+            picker.FileTypeFilter.Add(".txt");
+
+            var mainWindow = MainWindow.Instance;
+            if (mainWindow != null)
+            {
+                var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(mainWindow);
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
+            }
+
+            var file = await picker.PickSingleFileAsync();
+            if (file == null)
+                return;
+
+            var result = await _cookieService.ImportAsync(file);
+            if (!result.Success)
+            {
+                await _dialogService.ShowInfoAsync(
+                    "导入失败",
+                    result.ErrorMessage ?? "未知错误。",
+                    "确定",
+                    _dispatcherQueue);
+                return;
+            }
+
+            RefreshCookieState();
+
+            await _dialogService.ShowInfoAsync(
+                "导入成功",
+                $"已导入 {result.Count} 个 Cookie，解析与下载时会自动带上登录状态。",
+                "确定",
+                _dispatcherQueue);
+        }
+        catch (Exception ex)
+        {
+            // 用户取消选择会抛异常，必须捕获，否则异常会逃逸成未处理任务异常
+            System.Diagnostics.Debug.WriteLine($"[SettingsViewModel] ImportCookies 错误: {ex.Message}");
+        }
+    }
+
+    /// <summary>清除已导入的登录 Cookies。</summary>
+    private async Task ClearCookiesAsync()
+    {
+        try
+        {
+            _cookieService.Clear();
+            RefreshCookieState();
+
+            await _dialogService.ShowInfoAsync(
+                "已清除",
+                "登录 Cookies 已删除，解析与下载将不再携带登录状态。",
+                "确定",
+                _dispatcherQueue);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[SettingsViewModel] ClearCookies 错误: {ex.Message}");
+        }
+    }
+
+    /// <summary>刷新登录 Cookies 的状态显示。</summary>
+    private void RefreshCookieState()
+    {
+        HasCookies = _cookieService.HasCookies;
+
+        // 重复导入时 HasCookies 没有变化，状态文字（条数与时间）仍需刷新
+        OnPropertyChanged(nameof(CookieStatusText));
     }
 
     private async Task UpdateEngineAsync(EngineType type)
