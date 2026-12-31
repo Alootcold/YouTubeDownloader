@@ -2,7 +2,13 @@
 
 ## v2.1.0 Chinese New Year Special Edition (2027-01-01)
 
-> Content to be added.
+> Happy New Year. May every video you want to keep stay safely on your own hard drive.
+
+### Special Content
+
+- Sample: a limited Chinese New Year easter egg
+- Sample: festive colors and icons
+- Sample: a holiday-specific notice
 
 ---
 
