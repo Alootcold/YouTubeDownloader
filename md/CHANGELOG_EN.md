@@ -1,6 +1,6 @@
 # Changelog
 
-## v2.1.0 (2027-01-01)
+## v2.1.0 - Chinese New Year Special Edition (2027-01-01)
 
 > Happy New Year. May every video you want to keep stay safely on your own hard drive.
 
