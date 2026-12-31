@@ -6,9 +6,28 @@
 
 ### Special Content
 
-- Sample: a limited Chinese New Year easter egg
-- Sample: festive colors and icons
-- Sample: a holiday-specific notice
+- Sample: a Chinese New Year easter egg, triggered in a hidden way inside the app
+- Sample: a dedicated holiday animation and greeting once it is triggered
+- Sample: festive colors, with the title bar and sidebar icons updated to match
+- Sample: rounded festive icon and splash screen
+- Sample: holiday-specific notices on the workbench and about pages
+
+### How It Works
+
+- Sample: long-press the version number in Settings to read the easter egg notes
+- Sample: the easter egg is only available during the Lunar New Year
+- Sample: its unlocked state is shown on the About page
+- Sample: a New Year greeting image can be exported afterwards
+
+### Compatibility
+
+- Sample: the easter egg does not affect normal downloads or parsing
+- Sample: the app behaves exactly like the regular release when it is not triggered
+- Sample: holiday content can be turned off in Settings
+
+### Note
+
+- Sample: the entries above are placeholders and will be replaced with the real details once the easter egg is confirmed
 
 ---
 
