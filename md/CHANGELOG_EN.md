@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.1.0 Chinese New Year Special Edition (2027-01-01)
+
+> Content to be added.
+
+---
+
 ## v2.1.0 (2027-01-01)
 
 > Happy New Year. May every video you want to keep stay safely on your own hard drive.
@@ -32,12 +38,6 @@
 - Fixed duplicate dialogs and cancellation errors during engine updates
 - Fixed sidebar animations breaking after repeated clicks
 - Fixed the update notice on the workbench page and the state in Settings going out of sync
-
----
-
-## v2.1.0 Chinese New Year Special Edition (2027-01-01)
-
-> Content to be added.
 
 ---
 
